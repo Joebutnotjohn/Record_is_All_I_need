@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>653</width>
+    <height>349</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>MainWindow</string>
+  </property>
+  <widget class="QWidget" name="centralWidget">
+   <widget class="QPushButton" name="Today_Button">
+    <property name="geometry">
+     <rect>
+      <x>650</x>
+      <y>820</y>
+      <width>298</width>
+      <height>120</height>
+     </rect>
+    </property>
+    <property name="text">
+     <string>Today's ToDoList</string>
+    </property>
+   </widget>
+   <widget class="QPushButton" name="Yester_Button_">
+    <property name="geometry">
+     <rect>
+      <x>1130</x>
+      <y>820</y>
+      <width>298</width>
+      <height>120</height>
+     </rect>
+    </property>
+    <property name="text">
+     <string>Summerize your day</string>
+    </property>
+   </widget>
+  </widget>
+  <widget class="QStatusBar" name="statusBar"/>
+ </widget>
+ <layoutdefault spacing="6" margin="11"/>
+ <resources/>
+ <connections/>
+</ui>

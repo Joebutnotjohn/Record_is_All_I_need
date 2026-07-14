@@ -1,0 +1,23 @@
+<RCC>
+    <qresource prefix="/">
+        <file>new_background.png</file>
+        <file>today.png</file>
+        <file>yesterday.png</file>
+        <file>todolist.png</file>
+        <file>circle.png</file>
+        <file>add.png</file>
+        <file>add (1).png</file>
+        <file>rigth.png</file>
+        <file>back.png</file>
+        <file>clear.png</file>
+        <file>delete.png</file>
+        <file>clearAll.png</file>
+        <file>weather.png</file>
+        <file>Weather Snow Shower Day.png</file>
+        <file>background_today.jpg</file>
+        <file>save.png</file>
+        <file>today_new.png</file>
+        <file>back_today.jpg</file>
+        <file>prev_back.jpg</file>
+    </qresource>
+</RCC>
