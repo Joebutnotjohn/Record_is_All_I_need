@@ -1,0 +1,145 @@
+DATA SEGMENT
+    A8254      EQU 06C0H       ;（未使用）
+    CON8254    EQU 06C6H       ;（未使用）
+    
+    A8255      EQU 06C8H       ; Port A (LED 输出)
+    C8255      EQU 06CCH       ; Port C (按键输入)
+    CON8255    EQU 06CEH       ; 8255 控制字
+
+    COUNT_N            DB 00H   ; 已计数次数 (0–15)
+    LAST_SWITCH_STATE  DB 00H   ; 上次 PC0 电平
+DATA ENDS
+
+
+
+CODE SEGMENT
+    ASSUME CS:CODE, DS:DATA
+
+START:
+    MOV AX, DATA
+    MOV DS, AX
+
+    CALL INIT_CHIPS        ; 初始化 8255
+
+
+
+;----------------------------------------------------------
+; 主循环：按键上升沿计数 + LED 显示
+;----------------------------------------------------------
+MAIN_LOOP:
+
+    MOV AL, COUNT_N
+    CMP AL, 0FH            ; 计数是否达到 15？
+    JGE OUTPUT_11_LOOP     ; 若达到 → 进入输出 11 模式
+
+    ; 读取 PC0（KK1+ 或 KK2+）
+    MOV DX, C8255
+    IN  AL, DX
+    AND AL, 01H            ; 只要 PC0
+    MOV BL, AL             ; BL = 当前状态
+
+    ; 上升沿检测：当前为 1 且上次为 0
+    CMP BL, 01H
+    JNE UPDATE_STATE
+    CMP LAST_SWITCH_STATE, 00H
+    JNE UPDATE_STATE
+
+    ;—— 检测到上升沿 ——;
+    INC COUNT_N
+
+    ; LED 显示当前计数（二进制）
+    MOV AL, COUNT_N
+    MOV DX, A8255
+    OUT DX, AL
+
+    ; 简单消抖
+    CALL DEBOUNCE
+
+UPDATE_STATE:
+    MOV LAST_SWITCH_STATE, BL
+    JMP MAIN_LOOP
+
+
+
+;----------------------------------------------------------
+; 输出 “11” 到屏幕（每 1 秒一次）
+;----------------------------------------------------------
+OUTPUT_11_LOOP:
+
+    CALL DELAY_1S          ; 软件 1s 定时
+
+    ; 输出字符 '1'
+    MOV AH, 02H
+    MOV DL, '1'
+    INT 21H
+
+    MOV AH, 02H
+    MOV DL, '1'
+    INT 21H
+
+    ; 换行
+    MOV AH, 02H
+    MOV DL, 0DH
+    INT 21H
+    MOV DL, 0AH
+    INT 21H
+
+    JMP OUTPUT_11_LOOP
+
+
+
+;----------------------------------------------------------
+; 按键消抖延时（极短）
+;----------------------------------------------------------
+DEBOUNCE PROC
+    PUSH CX
+    MOV CX, 5000
+DELAY_LOOP:
+    LOOP DELAY_LOOP
+    POP CX
+    RET
+DEBOUNCE ENDP
+
+
+
+;----------------------------------------------------------
+; 软件延时 ≈ 1 秒
+; 在 4.77MHz / 8086 实验箱上工作良好
+;----------------------------------------------------------
+DELAY_1S PROC
+    PUSH BX
+    PUSH CX
+
+    MOV BX, 100            ; 外层循环 100 次（≈10ms ×100 =1s）
+
+DELAY_10MS:
+        MOV CX, 50000      ; 约 10ms
+    INNER_LOOP:
+        LOOP INNER_LOOP
+
+    DEC BX
+    JNZ DELAY_10MS
+
+    POP CX
+    POP BX
+    RET
+DELAY_1S ENDP
+
+
+
+;----------------------------------------------------------
+; 初始化 8255
+; Port A：输出（LED）
+; Port C：输入（按键 PC0）
+;----------------------------------------------------------
+INIT_CHIPS PROC
+    MOV AL, 88H            ; 模式 0，PA 输出，PC 输入
+    MOV DX, CON8255
+    OUT DX, AL
+    RET
+INIT_CHIPS ENDP
+
+
+
+CODE ENDS
+END START

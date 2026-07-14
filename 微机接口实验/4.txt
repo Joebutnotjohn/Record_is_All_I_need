@@ -1,0 +1,98 @@
+ASSUME CS:CODE, DS:DATA, ES:DATA
+
+DATA SEGMENT
+    COUNT DB 0          ; 当前按键次数 0~15
+    LASTOUT DB 0        ; 上一次 OUT0 状态
+MSG11 DB '11$',0
+DATA ENDS
+
+CODE SEGMENT
+START:
+    MOV AX, DATA
+    MOV DS, AX
+    MOV ES, AX
+
+;-------------------------------------
+; 8255 初始化：A 口输出 → LED
+;-------------------------------------
+    MOV AL, 10000000B
+    OUT CON8255, AL
+
+;-------------------------------------
+; 8254 初始化：计数器 0，模式 0
+;-------------------------------------
+    MOV AL, 00110100B       ; CNT0，读写16位，模式0
+    OUT CON8254, AL
+
+    MOV AX, 0001H           ; 写入脉冲宽度 = 1
+    OUT A8254, AL
+    MOV AL, AH
+    OUT A8254, AL
+
+;-------------------------------------
+; 读一次 OUT0 的初始状态
+;-------------------------------------
+INIT_READ:
+    IN AL, A8254         ; mode0 下读 OUT 状态
+    SHR AL, 7            ; 取 D7 = OUT0
+    AND AL, 01H
+    MOV LASTOUT, AL
+
+;-------------------------------------
+; 主循环
+;-------------------------------------
+MAIN_LOOP:
+
+    ; 读取 OUT0 当前状态（D7）
+    IN AL, A8254
+    SHR AL, 7
+    AND AL, 01H
+
+    ; 检测 OUT0 是否变化
+    CMP AL, LASTOUT
+    JE  MAIN_LOOP        ; 没有脉冲事件
+
+    ; OUT0 变化 → 发生一次脉冲 → COUNT++
+    MOV LASTOUT, AL
+
+    ; 计数增加
+    MOV AL, COUNT
+    INC AL
+    MOV COUNT, AL
+
+    ; 超过 15 就停止计数
+    CMP AL, 15
+    JA  FULL_COUNT       ; 已经满了
+
+    ; 正常 LED 显示
+    OUT PA8255, AL
+    JMP MAIN_LOOP
+
+;--------------------------------------
+; 计满 15 次后 → PC 屏幕显示 11，每秒一次
+;--------------------------------------
+FULL_COUNT:
+    OUT PA8255, AL       ; LED 显示 15（1111B）
+
+DISPLAY_LOOP:
+    CALL DELAY_1S
+    MOV DX, OFFSET MSG11
+    MOV AH, 09H
+    INT 21H
+    JMP DISPLAY_LOOP
+
+;--------------------------------------
+; 软件延时 1s
+;--------------------------------------
+DELAY_1S PROC NEAR
+    MOV CX, 0FFFFH
+D1: MOV DX, 0FFFFH
+D2: DEC DX
+    JNZ D2
+    DEC CX
+    JNZ D1
+    RET
+DELAY_1S ENDP
+
+CODE ENDS
+END START

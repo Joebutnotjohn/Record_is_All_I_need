@@ -1,0 +1,195 @@
+ASSUME CS:CODE, DS:DATA1, ES:DATA1
+
+A8254   EQU 0600H ;8254的端口定义
+B8254   EQU 0602H
+C8254   EQU 0604H
+CON8254 EQU 0606H
+
+
+SSTACK SEGMENT STACK 
+  DW 512 DUP(?)
+SSTACK ENDS 
+
+DATA1 SEGMENT
+     COUNT DB 0
+     FLAG15 DB 0     ;==1 表示已满 15 次，开始输出 11
+DATA1 ENDS
+
+CODE SEGMENT
+START:
+
+    ; 初始化段寄存器 DS, ES 指向 DATA1
+    MOV AX, DATA1
+    MOV DS, AX
+    MOV ES, AX
+
+    ; 初始化中断向量（把 MIR7 作为中断向量 0x0F 的处理程序）
+    ; 中断向量表在 0000:0000 起。每个向量 4 字节（OFFSET(WORD), SEG(WORD)）
+    CLI                 ; 关中断，安全写入向量表
+    PUSH DS
+    MOV AX, 0
+    MOV DS, AX          ; DS -> 0x0000，指向中断向量表
+
+    MOV AX, OFFSET MIR7
+    MOV SI, 003CH       ; 中断 0x0F 的偏移地址处 (4*15 = 60 = 0x3C)
+    MOV [SI], AX        ; 写入 ISR 的 offset
+
+    MOV AX, CS
+    MOV SI, 003EH       ; 写入 ISR 的 segment (0x3E)
+    MOV [SI], AX
+
+    POP DS
+    STI                 ; 允许中断（根据需要可移后）
+
+
+    ; 初始化 8259A (按你原来写法保留)
+    MOV AL, 11H 
+    OUT 20H, AL
+    MOV AL, 08H 
+    OUT 21H, AL
+    MOV AL, 04H 
+    OUT 21H, AL
+    MOV AL, 01H 
+    OUT 21H, AL 
+    MOV AL, 6FH    
+    OUT 21H, AL 
+
+    ; 初始化 8254 计数器（只保留计时中断）
+    MOV DX, CON8254
+    MOV AL, 36H      
+    OUT DX, AL
+    MOV DX, A8254
+    MOV AL, 0E8H
+    OUT DX, AL
+    MOV AL, 03H
+    OUT DX, AL
+
+    ; 初始化 COUNT 和 FLAG15
+    MOV ES:COUNT, 00H
+    MOV ES:FLAG15, 00H
+
+    STI             ; 开中断
+
+; 主循环
+MAIN_LOOP:
+    CALL LIGHT          ; LED 显示计数（持续）
+    ; 检查 FLAG15：若为 1，则在屏幕输出 "11" 并等待 ~1s 后继续
+    MOV AL, ES:FLAG15
+    CMP AL, 1
+    JNE MAIN_LOOP
+
+    ; 若已满 15 次，持续输出 "11"（每次输出后延时约 1s）
+    CALL SHOW11
+    CALL DELAY
+    CALL DELAY
+    JMP MAIN_LOOP
+
+
+MIR7 PROC FAR
+    ; 保存现场
+    PUSH AX
+    PUSH BX
+    PUSH DX
+    PUSHF
+
+
+    MOV AL, ES:COUNT
+    CMP AL, 0FH
+    JAE _already15         ; 若已经 >=15，跳过计数
+
+    INC AL
+    MOV ES:COUNT, AL
+
+    CMP AL, 0FH
+    JNE _normal_show        ; 未满 15，显示 1
+
+    ; 第一次到达 15，置标志
+    MOV ES:FLAG15, 1
+    JMP _end_show
+
+_normal_show:
+
+    MOV DX, A8254
+    MOV AL, 04H
+    OUT DX, AL
+
+
+    MOV AH, 0Eh
+    MOV AL, '1'
+    INT 10H
+
+    JMP _finish_isr
+
+_already15:
+    ; COUNT 已经是 15，不再计数、不显示‘1’，只置标志
+    MOV ES:FLAG15, 1
+
+_end_show:
+    ; 完成，不显示任何字符
+
+_finish_isr:
+
+    MOV AL, 20H
+    OUT 20H, AL
+
+    ; 恢复现场
+    POPF
+    POP DX
+    POP BX
+    POP AX
+    IRET
+MIR7 ENDP
+
+
+LIGHT PROC
+    PUSH DX
+    PUSH AX
+    PUSHF
+
+    ; 假设你的 LED 驱动端口为 0646H (控制) / 0640H (数据) ，沿用你原来代码
+    MOV DX, 0646H
+    MOV AL, 80H
+    OUT DX, AL
+
+    MOV AL, ES:COUNT
+    MOV DX, 0640H
+    OUT DX, AL
+
+    CALL DELAY
+    CALL DELAY
+
+    POPF
+    POP AX
+    POP DX
+    RET
+LIGHT ENDP
+
+
+SHOW11 PROC
+    PUSH AX
+    PUSH BX
+
+    MOV AH, 0Eh
+    MOV AL, '1'
+    INT 10h
+    MOV AL, '1'
+    INT 10h
+
+    POP BX
+    POP AX
+    RET
+SHOW11 ENDP
+
+
+DELAY PROC
+    PUSH CX
+    MOV CX, 5F00H
+D_LOOP:
+    DEC CX
+    JNZ D_LOOP
+    POP CX
+    RET
+DELAY ENDP
+
+CODE ENDS
+END START

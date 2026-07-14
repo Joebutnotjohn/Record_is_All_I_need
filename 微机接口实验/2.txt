@@ -1,0 +1,349 @@
+STACK   SEGMENT PARA STACK 'STACK'
+        DB 100 DUP(?)
+STACK   ENDS
+
+DATA    SEGMENT
+COUNT   DB 0            ; 计数值
+FLAG    DB 0            ; 显示标志（0-不显示，1-显示）
+GROUP_NUM DB '12'       ; 组号
+SEC_COUNT DB 0          ; 秒计数器
+DISPLAY_FLAG DB 0       ; 显示状态标志
+OLD_09H DD ?           ; 保存原09H中断向量
+OLD_1CH DD ?           ; 保存原1CH中断向量
+DATA    ENDS
+
+CODE    SEGMENT
+        ASSUME CS:CODE, DS:DATA, SS:STACK
+
+;===========================================
+; 主程序
+;===========================================
+MAIN    PROC FAR
+        MOV AX, DATA
+        MOV DS, AX
+        
+        ; 保存原中断向量
+        CALL SAVE_INTERRUPT
+        
+        ; 初始化中断向量
+        CALL SET_INTERRUPT
+        
+        ; 初始化8255
+        MOV DX, 28BH     ; 8255控制口
+        MOV AL, 10000010B ; 方式0，A口输出，B口输入，C口输出
+        OUT DX, AL
+        
+        ; 初始化8254
+        MOV DX, 283H     ; 8254控制口
+        MOV AL, 00110110B ; 计数器0，方式3，二进制计数
+        OUT DX, AL
+        
+        MOV DX, 280H     ; 计数器0地址
+        MOV AX, 10000    ; 产生100Hz频率（1MHz/10000=100Hz）
+        OUT DX, AL       ; 写低字节
+        MOV AL, AH
+        OUT DX, AL       ; 写高字节
+        
+        ; 初始化变量
+        MOV COUNT, 0
+        MOV FLAG, 0
+        MOV DISPLAY_FLAG, 0
+        
+        ; 清屏
+        CALL CLEAR_DISPLAY
+        
+        ; 显示初始计数值
+        CALL DISPLAY_COUNT
+        
+MAIN_LOOP:
+        ; 检测按键
+        CALL CHECK_KEY
+        
+        ; 检查是否需要显示组号
+        CMP FLAG, 1
+        JNZ NO_DISPLAY
+        
+        ; 显示组号
+        CALL DISPLAY_GROUP
+        
+NO_DISPLAY:
+        JMP MAIN_LOOP
+        
+        ; 程序结束处理
+        CALL RESTORE_INTERRUPT
+        MOV AH, 4CH
+        INT 21H
+MAIN    ENDP
+
+;===========================================
+; 保存原中断向量
+;===========================================
+SAVE_INTERRUPT PROC NEAR
+        ; 保存09H中断向量（键盘中断）
+        MOV AX, 3509H
+        INT 21H
+        MOV WORD PTR OLD_09H, BX
+        MOV WORD PTR OLD_09H+2, ES
+        
+        ; 保存1CH中断向量（定时中断）
+        MOV AX, 351CH
+        INT 21H
+        MOV WORD PTR OLD_1CH, BX
+        MOV WORD PTR OLD_1CH+2, ES
+        RET
+SAVE_INTERRUPT ENDP
+
+;===========================================
+; 设置新中断向量
+;===========================================
+SET_INTERRUPT PROC NEAR
+        ; 设置09H中断向量
+        PUSH DS
+        MOV DX, OFFSET NEW_09H
+        MOV AX, SEG NEW_09H
+        MOV DS, AX
+        MOV AX, 2509H
+        INT 21H
+        POP DS
+        
+        ; 设置1CH中断向量
+        PUSH DS
+        MOV DX, OFFSET NEW_1CH
+        MOV AX, SEG NEW_1CH
+        MOV DS, AX
+        MOV AX, 251CH
+        INT 21H
+        POP DS
+        RET
+SET_INTERRUPT ENDP
+
+;===========================================
+; 恢复原中断向量
+;===========================================
+RESTORE_INTERRUPT PROC NEAR
+        ; 恢复09H中断向量
+        PUSH DS
+        MOV DX, WORD PTR OLD_09H
+        MOV AX, WORD PTR OLD_09H+2
+        MOV DS, AX
+        MOV AX, 2509H
+        INT 21H
+        POP DS
+        
+        ; 恢复1CH中断向量
+        PUSH DS
+        MOV DX, WORD PTR OLD_1CH
+        MOV AX, WORD PTR OLD_1CH+2
+        MOV DS, AX
+        MOV AX, 251CH
+        INT 21H
+        POP DS
+        RET
+RESTORE_INTERRUPT ENDP
+
+;===========================================
+; 新的09H中断服务程序（检测KK1+按键）
+;===========================================
+NEW_09H PROC FAR
+        PUSH AX
+        PUSH DX
+        
+        ; 读取8255 PB口状态
+        MOV DX, 289H
+        IN AL, DX
+        
+        ; 检测PB0（KK1+）
+        TEST AL, 01H
+        JZ NO_KEY_PRESS
+        
+        ; 按键处理
+        CALL KEY_PRESSED
+        
+NO_KEY_PRESS:
+        ; 向8259发送EOI
+        MOV AL, 20H
+        OUT 20H, AL
+        
+        POP DX
+        POP AX
+        IRET
+NEW_09H ENDP
+
+;===========================================
+; 新的1CH中断服务程序（定时中断）
+;===========================================
+NEW_1CH PROC FAR
+        PUSH AX
+        
+        ; 每秒计数加1
+        INC SEC_COUNT
+        CMP SEC_COUNT, 100  ; 100Hz -> 1秒
+        JB TIMER_EXIT
+        
+        ; 1秒到，重置计数器
+        MOV SEC_COUNT, 0
+        
+        ; 切换显示标志
+        CMP DISPLAY_FLAG, 0
+        JE SET_DISPLAY
+        MOV DISPLAY_FLAG, 0
+        JMP TIMER_EXIT
+        
+SET_DISPLAY:
+        MOV DISPLAY_FLAG, 1
+        
+TIMER_EXIT:
+        POP AX
+        IRET
+NEW_1CH ENDP
+
+;===========================================
+; 按键处理子程序
+;===========================================
+KEY_PRESSED PROC NEAR
+        PUSH AX
+        
+        ; 计数值加1
+        INC COUNT
+        
+        ; 检查是否达到15
+        CMP COUNT, 15
+        JBE NOT_FULL
+        
+        ; 计满15次，设置显示标志
+        MOV FLAG, 1
+        MOV COUNT, 0      ; 重置计数器
+        
+NOT_FULL:
+        ; 显示当前计数值
+        CALL DISPLAY_COUNT
+        
+        ; 延时去抖
+        CALL DELAY
+        
+        POP AX
+        RET
+KEY_PRESSED ENDP
+
+;===========================================
+; 显示计数值到LED
+;===========================================
+DISPLAY_COUNT PROC NEAR
+        PUSH AX
+        PUSH DX
+        
+        MOV AL, COUNT
+        MOV DX, 288H     ; 8255 PA口地址
+        OUT DX, AL       ; 输出到LED
+        
+        POP DX
+        POP AX
+        RET
+DISPLAY_COUNT ENDP
+
+;===========================================
+; 检查按键（轮询方式备用）
+;===========================================
+CHECK_KEY PROC NEAR
+        PUSH AX
+        PUSH DX
+        
+        ; 读取PB口状态
+        MOV DX, 289H
+        IN AL, DX
+        
+        ; 检测按键（下降沿触发）
+        TEST AL, 01H
+        JNZ KEY_NOT_PRESSED
+        
+        ; 按键处理
+        CALL KEY_PRESSED
+        
+KEY_NOT_PRESSED:
+        POP DX
+        POP AX
+        RET
+CHECK_KEY ENDP
+
+;===========================================
+; 显示组号
+;===========================================
+DISPLAY_GROUP PROC NEAR
+        PUSH AX
+        
+        ; 检查是否应该显示
+        CMP DISPLAY_FLAG, 1
+        JNE DISPLAY_EXIT
+        
+        ; 在显示屏上显示组号
+        ; 这里假设使用实验箱的数码管显示
+        ; 实际显示方法根据实验箱的显示接口调整
+        CALL SHOW_GROUP_ON_DISPLAY
+        
+DISPLAY_EXIT:
+        POP AX
+        RET
+DISPLAY_GROUP ENDP
+
+;===========================================
+; 在显示屏上显示组号（示例）
+;===========================================
+SHOW_GROUP_ON_DISPLAY PROC NEAR
+        PUSH AX
+        PUSH DX
+        
+        ; 这里需要根据实验箱的实际显示接口编写
+        ; 假设使用8255的C口控制数码管
+        
+        ; 显示字符'1'
+        MOV AL, 0F9H     ; 数码管显示'1'的段码
+        MOV DX, 28AH     ; 8255 PC口（假设控制数码管）
+        OUT DX, AL
+        
+        ; 延时
+        CALL DELAY
+        
+        ; 显示字符'2'
+        MOV AL, 0A4H     ; 数码管显示'2'的段码
+        OUT DX, AL
+        
+        POP DX
+        POP AX
+        RET
+SHOW_GROUP_ON_DISPLAY ENDP
+
+;===========================================
+; 清屏
+;===========================================
+CLEAR_DISPLAY PROC NEAR
+        PUSH AX
+        PUSH DX
+        
+        MOV DX, 288H     ; 8255 PA口
+        MOV AL, 0
+        OUT DX, AL       ; 关闭所有LED
+        
+        ; 清数码管显示
+        MOV DX, 28AH     ; 8255 PC口
+        MOV AL, 0
+        OUT DX, AL
+        
+        POP DX
+        POP AX
+        RET
+CLEAR_DISPLAY ENDP
+
+;===========================================
+; 延时子程序
+;===========================================
+DELAY PROC NEAR
+        PUSH CX
+        MOV CX, 1000
+DELAY_LOOP:
+        LOOP DELAY_LOOP
+        POP CX
+        RET
+DELAY ENDP
+
+CODE    ENDS
+        END MAIN
